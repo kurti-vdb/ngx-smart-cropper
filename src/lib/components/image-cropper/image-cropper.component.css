@@ -5,6 +5,7 @@
 }
 .cropper-container {
   position: relative;
+  box-sizing: border-box;
   height: auto;
   display: flex;
   flex-direction: column;
@@ -22,9 +23,10 @@
   position: relative;
   /* As wide as the photo itself, but never wider than the container or --width. */
   width: fit-content;
-  max-width: var(--width, 800px);
+  --fit-height: calc(var(--height, 100000px) * var(--ratio, 1));
+  max-width: min(var(--width, 800px), var(--fit-height));
   /* Very small photos are enlarged, to keep the handles and buttons usable. */
-  min-width: min(200px, 100%);
+  min-width: min(200px, 100%, var(--fit-height));
   height: auto;
 }
 .background::before {
@@ -45,6 +47,13 @@
   box-sizing: border-box;
   cursor: move;
   touch-action: none;
+}
+.crop-mask.rounded,
+.crop-mask.rounded .grid-overlay {
+  border-radius: 50%;
+}
+.crop-mask.rounded .grid-overlay {
+  overflow: hidden;
 }
 .crop-mask.light {
   border: 2px dashed #fff;
@@ -138,50 +147,46 @@
 .grid-cell:last-child {
   border-right: none;
 }
-.uploader {
-  display: flex;
-  flex-direction: row;
-  justify-content: center;
-  align-items: center;
-  width: 320px;
-  height: 76px;
-  padding: 0.5rem 1rem;
-  background-color: #edf0f4;
-  border-radius: 15px;
-  cursor: pointer;
-  border: 2px dashed #aaa;
-}
-.uploader input[type="file"] {
-  display: none;
-}
-.uploader div {
-  margin-left: 10px;
-  color: #2f2f2f;
-}
-.uploader span {
-  margin-left: 5px;
-  position: relative;
-  top: -5px;
-}
 .buttons {
-  position: relative;
-  top: -80px;
+  position: absolute;
+  z-index: 20;
   display: flex;
-  flex-direction: row;
-  justify-content: center;
-  padding: 5px;
-  border-radius: 50px;
-  width: 175px;
-  margin: 1rem auto 0;
-  z-index: 9999;
+  gap: 14px;
+  pointer-events: none;
 }
+.buttons-top .buttons,
+.buttons-bottom .buttons {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.buttons-left .buttons,
+.buttons-right .buttons {
+  top: 50%;
+  flex-direction: column;
+  transform: translateY(-50%);
+}
+.buttons-top .buttons { top: 17px; }
+.buttons-right .buttons { right: 17px; }
+.buttons-bottom .buttons { bottom: 17px; }
+.buttons-left .buttons { left: 17px; }
+
+/* Outside: the container reserves the room, so the buttons never cover anything else. */
+.buttons-outside.buttons-top { padding-top: 62px; }
+.buttons-outside.buttons-right { padding-right: 62px; }
+.buttons-outside.buttons-bottom { padding-bottom: 62px; }
+.buttons-outside.buttons-left { padding-left: 62px; }
+.buttons-outside.buttons-top .buttons { top: -56px; }
+.buttons-outside.buttons-right .buttons { right: -56px; }
+.buttons-outside.buttons-bottom .buttons { bottom: -56px; }
+.buttons-outside.buttons-left .buttons { left: -56px; }
 .btn {
   display: flex;
   justify-content: center;
   align-items: center;
   position: relative;
   padding: 0;
-  margin: 0 7.2px;
+  margin: 0;
+  pointer-events: auto;
   outline: none;
   box-sizing: content-box;
   width: 40px;

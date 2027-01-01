@@ -1,9 +1,10 @@
-<div class="cropper-container">
+<div class="cropper-container" [class]="'buttons-' + buttonsPosition()" [class.buttons-outside]="showButtons() && buttonsLocation() === 'outside'">
   @if (imageSource()) {
     <div
       class="background"
       [style.--background-image]="backgroundImage()"
       [style.--width]="imagePreviewWidth() + 'px'"
+      [style.--height]="imagePreviewHeight() ? imagePreviewHeight() + 'px' : null"
       (pointermove)="onPointerMove($event)"
       (pointerup)="onPointerEnd($event)"
       (pointercancel)="onPointerEnd($event)">
@@ -16,11 +17,13 @@
               [attr.y]="cropY()"
               [attr.width]="cropWidth()"
               [attr.height]="cropHeight()"
+              [attr.rx]="rounded() ? cropWidth() / 2 : null"
+              [attr.ry]="rounded() ? cropHeight() / 2 : null"
             ></rect>
           </clipPath>
         </defs>
       </svg>
-      <img #image [src]="imageSource()" [style.clip-path]="'url(#' + clipId + ')'" alt="" draggable="false" (load)="onImageLoad()"/>
+      <img #image [src]="imageSource()" [style.clip-path]="'url(#' + clipId + ')'" alt="" draggable="false" (load)="onImageLoad()" (error)="imageErrorEvent.emit('load')"/>
       <div
         class="handle top-left"
         [class]="activeTheme()"
@@ -79,6 +82,7 @@
       ></div>
       <div
         class="crop-mask"
+        [class.rounded]="rounded()"
         (pointerdown)="onDragStart($event)"
         [style.left.px]="cropX()"
         [style.top.px]="cropY()"
@@ -104,17 +108,17 @@
         </div>
       </div>
       </div>
-    </div>
-  }
-  @if (imageSource()) {
-    <div class="buttons">
-      <button type="button" class="btn" aria-label="Remove image" title="Remove image" (click)="clearImage()">
-        <svg aria-hidden="true"  xmlns="http://www.w3.org/2000/svg"  width="24"  height="24"  viewBox="0 0 24 24"  fill="currentColor"  class="icon icon-tabler icons-tabler-filled icon-tabler-trash"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 6a1 1 0 0 1 .117 1.993l-.117 .007h-.081l-.919 11a3 3 0 0 1 -2.824 2.995l-.176 .005h-8c-1.598 0 -2.904 -1.249 -2.992 -2.75l-.005 -.167l-.923 -11.083h-.08a1 1 0 0 1 -.117 -1.993l.117 -.007h16z" /><path d="M14 2a2 2 0 0 1 2 2a1 1 0 0 1 -1.993 .117l-.007 -.117h-4l-.007 .117a1 1 0 0 1 -1.993 -.117a2 2 0 0 1 1.85 -1.995l.15 -.005h4z" /></svg>
-      </button>
-      <button type="button" class="btn" aria-label="Crop image" title="Crop image" (click)="cropImage()">
-        <svg aria-hidden="true"  xmlns="http://www.w3.org/2000/svg"  width="24"  height="24"  viewBox="0 0 24 24"  fill="none"  stroke="currentColor"  stroke-width="2"  stroke-linecap="round"  stroke-linejoin="round"  class="icon icon-tabler icons-tabler-outline icon-tabler-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" />
-        </svg>
-      </button>
+      @if (showButtons()) {
+        <div class="buttons">
+          <button type="button" class="btn" [attr.aria-label]="clearLabel()" [title]="clearLabel()" (click)="clearImage()">
+            <svg aria-hidden="true"  xmlns="http://www.w3.org/2000/svg"  width="24"  height="24"  viewBox="0 0 24 24"  fill="currentColor"  class="icon icon-tabler icons-tabler-filled icon-tabler-trash"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M20 6a1 1 0 0 1 .117 1.993l-.117 .007h-.081l-.919 11a3 3 0 0 1 -2.824 2.995l-.176 .005h-8c-1.598 0 -2.904 -1.249 -2.992 -2.75l-.005 -.167l-.923 -11.083h-.08a1 1 0 0 1 -.117 -1.993l.117 -.007h16z" /><path d="M14 2a2 2 0 0 1 2 2a1 1 0 0 1 -1.993 .117l-.007 -.117h-4l-.007 .117a1 1 0 0 1 -1.993 -.117a2 2 0 0 1 1.85 -1.995l.15 -.005h4z" /></svg>
+          </button>
+          <button type="button" class="btn" [attr.aria-label]="cropLabel()" [title]="cropLabel()" (click)="cropImage()">
+            <svg aria-hidden="true"  xmlns="http://www.w3.org/2000/svg"  width="24"  height="24"  viewBox="0 0 24 24"  fill="none"  stroke="currentColor"  stroke-width="2"  stroke-linecap="round"  stroke-linejoin="round"  class="icon icon-tabler icons-tabler-outline icon-tabler-check"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M5 12l5 5l10 -10" />
+            </svg>
+          </button>
+        </div>
+      }
     </div>
   }
 </div>

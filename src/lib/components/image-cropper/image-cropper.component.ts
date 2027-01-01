@@ -7,6 +7,7 @@ import {
   OnInit,
   SimpleChanges,
   ViewChild,
+  booleanAttribute,
   computed,
   inject,
   input,
@@ -17,6 +18,13 @@ import {
 import { CropHandle, CropLimits, CropRect, fitRect, resizeRect } from './crop-geometry';
 
 let nextId = 0;
+
+/** Turns a data URL into a file, without encoding the image a second time. */
+function toBlob(dataUrl: string): Blob {
+  const [header, data] = dataUrl.split(',');
+  const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+  return new Blob([bytes], { type: header.slice(5, header.indexOf(';')) });
+}
 
 @Component({
   selector: 'ngx-smart-cropper',
@@ -65,7 +73,27 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
   aspectRatio = input<number | null>(null);
   imageType = input<'png' | 'jpeg' | 'avif' | 'webp'>('webp');
 
+  /** Crops in a circle. Without an aspect ratio this is 1:1. The result stays rectangular. */
+  rounded = input(false, { transform: booleanAttribute });
+  /** Maximum height of the displayed photo in px. */
+  imagePreviewHeight = input<number | null>(null);
+  /** Larger results are scaled down to fit, in px. */
+  maxOutputWidth = input<number | null>(null);
+  maxOutputHeight = input<number | null>(null);
+  /** From 0 to 1, for jpeg and webp. */
+  quality = input<number | undefined>(undefined);
+
+  showButtons = input(true, { transform: booleanAttribute });
+  buttonsPosition = input<'top' | 'right' | 'bottom' | 'left'>('bottom');
+  buttonsLocation = input<'inside' | 'outside'>('inside');
+  cropLabel = input('Crop image');
+  clearLabel = input('Remove image');
+
   imageCroppedEvent = output<string>();
+  /** The same result as imageCroppedEvent, as a file to upload. */
+  blobCroppedEvent = output<Blob>();
+  /** 'load' when the photo can't be shown, 'crop' when the browser doesn't allow cropping it. */
+  imageErrorEvent = output<'load' | 'crop'>();
   imageChangedEvent = input<Event | null>(null);
 
   /** The theme that is shown: 'auto' resolved to light or dark. */
@@ -73,6 +101,12 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
     const theme = this.theme();
     if (theme !== 'auto') return theme;
     return this.whitePercentage() > this.whitePixelThreshold() ? 'dark' : 'light';
+  });
+
+  private readonly ratio = computed(() => {
+    const ratio = this.aspectRatio();
+    if (ratio && ratio > 0) return ratio;
+    return this.rounded() ? 1 : null;
   });
 
   readonly backgroundImage = computed(() => {
@@ -92,7 +126,7 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
       this.cancelGesture();
     }
 
-    const affectsCropArea = ['aspectRatio', 'minCropSize', 'cropX', 'cropY', 'cropWidth', 'cropHeight']
+    const affectsCropArea = ['aspectRatio', 'rounded', 'minCropSize', 'cropX', 'cropY', 'cropWidth', 'cropHeight']
       .some(name => changes[name] && !changes[name].firstChange);
 
     if (affectsCropArea) {
@@ -145,6 +179,8 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
 
   onImageLoad(): void {
     const image = this.imageElement.nativeElement;
+    // The maximum height needs the shape of the photo. Set it before measuring.
+    image.parentElement!.style.setProperty('--ratio', `${image.naturalWidth / image.naturalHeight}`);
     this.displayedWidth = image.clientWidth;
     this.observeSize(image);
     this.enforceBounds();
@@ -168,12 +204,17 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
 
     const scaleX = image.naturalWidth / image.clientWidth;
     const scaleY = image.naturalHeight / image.clientHeight;
+    const width = this.cropWidth() * scaleX;
+    const height = this.cropHeight() * scaleY;
+    const shrink = Math.min(1, (this.maxOutputWidth() || Infinity) / width, (this.maxOutputHeight() || Infinity) / height);
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(this.cropWidth() * scaleX));
+    canvas.width = Math.max(1, Math.round(width * shrink));
     // Displayed sizes are rounded, so derive the height from the ratio: 1:1 has to be exactly square.
-    const ratio = this.aspectRatio();
-    canvas.height = Math.max(1, Math.round(ratio && ratio > 0 ? canvas.width / ratio : this.cropHeight() * scaleY));
+    const ratio = this.ratio();
+    canvas.height = Math.max(1, Math.round(ratio ? canvas.width / ratio : height * shrink));
     const ctx = canvas.getContext('2d')!;
+
+    ctx.imageSmoothingQuality = 'high';
 
     if (this.imageType() === 'jpeg') {
       // JPEG has no transparency: without this, transparent pixels turn black.
@@ -185,16 +226,27 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
       image,
       this.cropX() * scaleX,
       this.cropY() * scaleY,
-      this.cropWidth() * scaleX,
-      this.cropHeight() * scaleY,
+      width,
+      height,
       0,
       0,
       canvas.width,
       canvas.height
     );
 
-    this.croppedImageSrc = canvas.toDataURL('image/' + this.imageType());
-    this.imageCroppedEvent.emit(this.croppedImageSrc);
+    let result: string;
+    try {
+      result = canvas.toDataURL('image/' + this.imageType(), this.quality());
+    } catch (error) {
+      // Photo from another domain without CORS: the browser shows it, but won't hand over its pixels.
+      console.error('ngx-smart-cropper: the browser does not allow cropping this photo.', error);
+      this.imageErrorEvent.emit('crop');
+      return;
+    }
+
+    this.croppedImageSrc = result;
+    this.imageCroppedEvent.emit(result);
+    this.blobCroppedEvent.emit(toBlob(result));
   }
 
   clearImage() {
@@ -241,12 +293,11 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
     const image = this.imageElement?.nativeElement;
     if (!image?.naturalWidth || !image.clientWidth || !image.clientHeight) return null;
 
-    const ratio = this.aspectRatio();
     return {
       width: image.clientWidth,
       height: image.clientHeight,
       minSize: this.minCropSize(),
-      ratio: ratio && ratio > 0 ? ratio : null,
+      ratio: this.ratio(),
     };
   }
 
