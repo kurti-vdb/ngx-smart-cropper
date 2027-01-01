@@ -1,135 +1,112 @@
-# Angular image cropper
+# ngx-smart-cropper
 
-The **ngx-smart-cropper** component is an Angular standalone component that allows users to upload, crop, and resize images with ease. It provides intuitive drag-and-resize functionality, grid overlays, and supports various aspect ratios and output formats.
+An image cropper for Angular that looks finished out of the box. Your users drag, resize and crop a photo with mouse or touch, and you get the result back as an image.
 
-![ngx-smart-cropper](https://upsights.fra1.digitaloceanspaces.com/ngx-smart-cropper/assets/images/michele-ngx-smart-cropper.jpg)
+[![npm](https://img.shields.io/npm/v/ngx-smart-cropper)](https://www.npmjs.com/package/ngx-smart-cropper)
+[![license](https://img.shields.io/npm/l/ngx-smart-cropper)](LICENSE)
 
-[**Demo**](https://ngx-smart-cropper.upsights.be)
+**[Live demo](https://ngx-smart-cropper.upsights.be)** | **[Try it on StackBlitz](https://stackblitz.com/github/kurti-vdb/ngx-smart-cropper/tree/master/example)**
 
-ngx-smart-cropper is a lightweight, modern-looking Angular image cropper
-designed for real-world applications. It is a standalone, mobile-friendly alternative to ngx-image-cropper,
-with a clean UI that is meant to be visible to end users.
+![Dragging, resizing and cropping a photo with ngx-smart-cropper](https://raw.githubusercontent.com/kurti-vdb/ngx-smart-cropper/master/docs/demo.gif)
 
 ## Features
-- Upload and preview images.
-- Intuitive drag-to-crop and resize handles.
-- Supports fixed or free aspect ratios via an `aspectRatio` input (available in v1.3.0 and later).
-- Emits cropped images as `base64` data.
-- Responsive design and easy to integrate.
-- Auto theme detection: automatically detects the theme (light or dark) based on the image content.
 
-## Compatibility
-
-The `ngx-smart-cropper` library is compatible with the following versions of Angular:
-
-| `ngx-smart-cropper` Version | Supported Angular Versions |
-| --- | --- |
-| `1.1.9` | `^19.0.0` |
-| `1.2.0` | `^20.0.0` |
-| `1.3.0` | `>=19.0.0 <23.0.0` |
-| `1.4.0` and later | `>=19.0.0` |
-
-> **Note:**  
-> The `aspectRatio` input is introduced in version **1.3.0** and is not available in earlier versions.  
-> Version 1.4.0 is tested with Angular 19 to 22 and also installs with newer versions.
+- Drag and resize with mouse, touch or pen
+- Free or fixed aspect ratio, such as 1:1 for a profile picture
+- Output as PNG, JPEG or WebP, in the resolution of the original photo
+- Adapts to its container, from phone to desktop
+- Light and dark handles, chosen automatically from the photo if you like
+- Standalone component, works with and without Zone.js
+- No dependencies besides Angular
 
 ## Installation
-
-### 1. Install via npm
 
 ```bash
 npm install ngx-smart-cropper
 ```
 
+| ngx-smart-cropper | Angular |
+| --- | --- |
+| 1.4.0 and later | 19 and later |
+| 1.3.0 | 19 to 22 |
+| 1.2.0 | 20 |
+| 1.1.9 | 19 |
+
 ## Usage
 
-### 1. Import and use the component
-
-```html
-<input 
-  type="file" 
-  accept="image/*" 
-  (change)="onFileChange($event)"
->
-
-<ngx-smart-cropper
-  [imageType]="'jpeg'"
-  [aspectRatio]="1"
-  [cropX]="50"
-  [cropY]="50"
-  [cropWidth]="250"
-  [cropHeight]="250"
-  [theme]="'mixed'"
-  [imageSource]="imageSource"
-  (imageCroppedEvent)="imageCropped($event)"
-></ngx-smart-cropper>
-
-<img [src]="croppedImage" />
-```
-
-### 2. Include the component in your Angular code
-
 ```typescript
+import { Component, signal } from '@angular/core';
 import { ImageCropperComponent } from 'ngx-smart-cropper';
-import { Component } from '@angular/core';
 
 @Component({
-  standalone: true,
+  selector: 'app-profile-picture',
   imports: [ImageCropperComponent],
-  selector: 'my-component',
-  templateUrl: './my-component.html'
+  template: `
+    <input type="file" accept="image/*" (change)="open($event)">
+
+    <ngx-smart-cropper
+      [imageSource]="photo()"
+      [aspectRatio]="1"
+      (imageCroppedEvent)="result.set($event)" />
+
+    @if (result()) {
+      <img [src]="result()" alt="Cropped photo">
+    }
+  `,
 })
-export class MyComponent {
-  croppedImage = '';
-  imageSource: string | null = null;
+export class ProfilePicture {
+  photo = signal<string | null>(null);
+  result = signal('');
 
-  onFileChange(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    if (!input.files?.length) return;
-
-    const file = input.files[0];
-    const reader = new FileReader();
-    reader.onload = (e: any) => (this.imageSource = e.target.result);
-    reader.readAsDataURL(file);
-  }
-
-  imageCropped(event: string) {
-    this.croppedImage = event;
+  open(event: Event) {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (file) this.photo.set(URL.createObjectURL(file));
   }
 }
 ```
 
-## API
+### Upload the result
 
-### Inputs
+The result is a data URL. Turn it into a file to send it to your server:
+
+```typescript
+async upload(dataUrl: string) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const body = new FormData();
+  body.append('photo', blob, 'photo.webp');
+  await fetch('/api/photo', { method: 'POST', body });
+}
+```
+
+## Inputs
 
 | Input | Type | Default | Description |
-|-------|------|----------|-------------|
-| `cropX` | `number` | `50` | Initial crop area x-coordinate. |
-| `cropY` | `number` | `50` | Initial crop area y-coordinate. |
-| `cropWidth` | `number` | `150` | Initial crop width. |
-| `cropHeight` | `number` | `150` | Initial crop height. |
-| `aspectRatio` | `number` \| `null` | `null` | Fixed aspect ratio (e.g. `1` for 1:1, `16/9` for 16:9). Use `null` for free-form cropping. *(Available in v1.3.0+)* |
-| `minCropSize` | `number` | `50` | Minimum width and height of the crop area in px. |
-| `imagePreviewWidth` | `number` | `800` | Maximum width of the cropper in px. It shrinks along with its container. Smaller photos are shown at their own size (with a minimum of 200 px). |
-| `imageType` | `'png'` \| `'jpeg'` \| `'avif'` \| `'webp'` | `'webp'` | Output file type for cropped image. Browsers that can't encode the chosen type (most can't encode `avif`) return a PNG instead. |
-| `theme` | `'light'` \| `'dark'` \| `'mixed'` \| `'auto'` | `'auto'` | Auto-adjusts UI theme between light and dark based on image content. |
-| `whitePixelThreshold` | `number` | `20` | Threshold (percentage) for switching between dark and light when `theme = 'auto'`. |
+| --- | --- | --- | --- |
+| `imageSource` | `string \| null` | `null` | The photo: a URL, data URL or object URL. |
+| `aspectRatio` | `number \| null` | `null` | Width divided by height, such as `1` or `16 / 9`. `null` is free. |
+| `imageType` | `'png' \| 'jpeg' \| 'webp' \| 'avif'` | `'webp'` | File type of the result. Browsers that can't write the type return a PNG. That is the case for `avif` in most browsers. |
+| `cropX`, `cropY` | `number` | `50` | Position of the crop area in px, as displayed. Supports two-way binding. |
+| `cropWidth`, `cropHeight` | `number` | `150` | Size of the crop area in px, as displayed. Supports two-way binding. |
+| `minCropSize` | `number` | `50` | Smallest width and height of the crop area in px. |
+| `imagePreviewWidth` | `number` | `800` | Maximum width of the cropper in px. Smaller photos are shown at their own size, with a minimum of 200 px. |
+| `theme` | `'light' \| 'dark' \| 'mixed' \| 'auto'` | `'auto'` | Color of the handles. `auto` picks light or dark from the photo. |
+| `whitePixelThreshold` | `number` | `20` | Percentage of light pixels above which `auto` picks dark handles. |
 
-### Outputs
+## Outputs
 
 | Output | Type | Description |
-|--------|------|-------------|
-| `imageCroppedEvent` | `EventEmitter<string>` | Emits the cropped image as a Base64 string. |
+| --- | --- | --- |
+| `imageCroppedEvent` | `string` | The cropped photo as a data URL. An empty string when the photo is removed. |
+
+## Good to know
+
+- **Photos from another domain** are shown, but the browser only allows cropping them when they are loaded from your own domain or as a file. Download the photo first and pass an object URL.
+- **Large photos** give large results, because the original resolution is kept.
+
+## Contributing
+
+Found a bug or missing something? [Open an issue](https://github.com/kurti-vdb/ngx-smart-cropper/issues). If the cropper is useful to you, a star helps others find it.
 
 ## License
-MIT License.
 
-## Icons
-This project uses free [Tabler Icons](https://tabler.io/icons) for interface elements — modern, customizable SVG icons ideal for any UI.
-
-## Feedback and Contributions
-Feel free to open issues or contribute enhancements on [GitHub](https://github.com/kurti-vdb/ngx-smart-cropper).
-
-## Demo
-[Demo](https://ngx-smart-cropper.upsights.be)
+[MIT](LICENSE). Icons by [Tabler Icons](https://tabler.io/icons).

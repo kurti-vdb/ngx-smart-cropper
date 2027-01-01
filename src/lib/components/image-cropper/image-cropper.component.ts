@@ -170,7 +170,9 @@ export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
     const scaleY = image.naturalHeight / image.clientHeight;
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(this.cropWidth() * scaleX));
-    canvas.height = Math.max(1, Math.round(this.cropHeight() * scaleY));
+    // Displayed sizes are rounded, so derive the height from the ratio: 1:1 has to be exactly square.
+    const ratio = this.aspectRatio();
+    canvas.height = Math.max(1, Math.round(ratio && ratio > 0 ? canvas.width / ratio : this.cropHeight() * scaleY));
     const ctx = canvas.getContext('2d')!;
 
     if (this.imageType() === 'jpeg') {

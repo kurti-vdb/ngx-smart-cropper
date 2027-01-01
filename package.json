@@ -1,7 +1,7 @@
 {
   "name": "ngx-smart-cropper",
-  "version": "1.4.0",
-  "description": "An Angular standalone component that lets users upload, crop and resize images with intuitive drag-resize functionality and grid overlays.",
+  "version": "1.4.1",
+  "description": "Image cropper for Angular: a standalone component to crop photos with mouse or touch, with aspect ratios and png, jpeg or webp output.",
   "author": "Kurt Van den Branden",
   "license": "MIT",
   "repository": {
@@ -14,8 +14,23 @@
   "homepage": "https://ngx-smart-cropper.upsights.be",
   "keywords": [
     "angular",
+    "angular-component",
     "angular image cropper",
-    "image cropper"
+    "image cropper",
+    "image-cropper",
+    "cropper",
+    "crop",
+    "crop-image",
+    "image-crop",
+    "photo-crop",
+    "avatar",
+    "profile-picture",
+    "aspect-ratio",
+    "resize",
+    "touch",
+    "ngx",
+    "signals",
+    "standalone"
   ],
   "sideEffects": false,
   "peerDependencies": {
