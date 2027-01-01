@@ -11,18 +11,21 @@
   align-items: center;
 }
 .background img {
+  display: block;
+  position: relative;
   max-width: 100%;
-  width: 800px;
+  min-width: 100%;
   height: auto;
-  clip-path: url(#clipper);
   border-radius: 15px;
 }
 .background {
   position: relative;
-  max-width: 100%;
-  width: 800px;
+  /* As wide as the photo itself, but never wider than the container or --width. */
+  width: fit-content;
+  max-width: var(--width, 800px);
+  /* Very small photos are enlarged, to keep the handles and buttons usable. */
+  min-width: min(200px, 100%);
   height: auto;
-  background-size: 600px auto;
 }
 .background::before {
   content: '';
@@ -34,16 +37,14 @@
   opacity: 0.5;
   background-image: var(--background-image);
   background-repeat: no-repeat;
-  max-width: 100%;
-  width: var(--width, 800px);
-  height: auto;
-  background-size: 800px auto;
+  background-size: 100% 100%;
   border-radius: 15px;
 }
 .crop-mask {
   position: absolute;
   box-sizing: border-box;
   cursor: move;
+  touch-action: none;
 }
 .crop-mask.light {
   border: 2px dashed #fff;
@@ -57,6 +58,7 @@
   height: 16px;
   border-radius: 50%;
   z-index: 10;
+  touch-action: none;
 }
 .handle.light {
   background: #fff;
@@ -181,6 +183,7 @@
   padding: 0;
   margin: 0 7.2px;
   outline: none;
+  box-sizing: content-box;
   width: 40px;
   height: 40px;
   border: none;
@@ -191,17 +194,14 @@
   background-position: 50%;
   border-radius: 50%;
   border: 1px solid #444242;
+  cursor: pointer;
+}
+.btn:focus-visible {
+  box-shadow: 0 0 0 3px #fff, 0 0 0 5px #000;
 }
 .btn:hover {
   box-shadow: rgb(255, 255, 255) 0px 0px 0px 3px;
   transform: scale(0.95);
   opacity: 1;
   transition: all 0.25s;
-}
-
-@media (max-width: 600px) {
-  .background::before {
-    width: 100%;
-    background-size: cover;
-  }
 }

@@ -27,10 +27,11 @@ The `ngx-smart-cropper` library is compatible with the following versions of Ang
 | `1.1.9` | `^19.0.0` |
 | `1.2.0` | `^20.0.0` |
 | `1.3.0` | `>=19.0.0 <23.0.0` |
+| `1.4.0` and later | `>=19.0.0` |
 
 > **Note:**  
 > The `aspectRatio` input is introduced in version **1.3.0** and is not available in earlier versions.  
-> Each library version is compiled for a specific Angular release and is not backwards compatible.
+> Version 1.4.0 is tested with Angular 19 to 22 and also installs with newer versions.
 
 ## Installation
 
@@ -109,7 +110,9 @@ export class MyComponent {
 | `cropWidth` | `number` | `150` | Initial crop width. |
 | `cropHeight` | `number` | `150` | Initial crop height. |
 | `aspectRatio` | `number` \| `null` | `null` | Fixed aspect ratio (e.g. `1` for 1:1, `16/9` for 16:9). Use `null` for free-form cropping. *(Available in v1.3.0+)* |
-| `imageType` | `'png'` \| `'jpeg'` \| `'avif'` \| `'webp'` | `'webp'` | Output file type for cropped image. |
+| `minCropSize` | `number` | `50` | Minimum width and height of the crop area in px. |
+| `imagePreviewWidth` | `number` | `800` | Maximum width of the cropper in px. It shrinks along with its container. Smaller photos are shown at their own size (with a minimum of 200 px). |
+| `imageType` | `'png'` \| `'jpeg'` \| `'avif'` \| `'webp'` | `'webp'` | Output file type for cropped image. Browsers that can't encode the chosen type (most can't encode `avif`) return a PNG instead. |
 | `theme` | `'light'` \| `'dark'` \| `'mixed'` \| `'auto'` | `'auto'` | Auto-adjusts UI theme between light and dark based on image content. |
 | `whitePixelThreshold` | `number` | `20` | Threshold (percentage) for switching between dark and light when `theme = 'auto'`. |
 

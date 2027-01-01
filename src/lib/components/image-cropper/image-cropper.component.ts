@@ -1,43 +1,64 @@
-import { CommonModule } from '@angular/common';
 import {
   Component,
   ElementRef,
-  HostListener,
+  NgZone,
   OnChanges,
+  OnDestroy,
+  OnInit,
   SimpleChanges,
   ViewChild,
+  computed,
+  inject,
   input,
   model,
   output,
   signal,
 } from '@angular/core';
+import { CropHandle, CropLimits, CropRect, fitRect, resizeRect } from './crop-geometry';
+
+let nextId = 0;
 
 @Component({
   selector: 'ngx-smart-cropper',
   standalone: true,
-  imports: [CommonModule],
   templateUrl: './image-cropper.component.html',
   styleUrls: ['./image-cropper.component.css']
 })
-export class ImageCropperComponent implements OnChanges {
+export class ImageCropperComponent implements OnInit, OnChanges, OnDestroy {
 
-  private startX = 0;
-  private startY = 0;
-  private isDragging = false;
-  private isResizing = false;
-  private currentHandle: string | null = null;
-  private cropperState = signal({ x: 50, y: 50, width: 150, height: 150 });
+  private zone = inject(NgZone);
+
+  /** The drag or resize in progress, or null. */
+  private gesture: {
+    pointerId: number;
+    handle: CropHandle | null;
+    startX: number;
+    startY: number;
+    rect: CropRect;
+  } | null = null;
+
+  /** The crop area as configured by the parent, restored when the image is removed. */
+  private initialRect: CropRect = { x: 50, y: 50, width: 150, height: 150 };
+  private lastSetRect: CropRect | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private observedImage: HTMLImageElement | null = null;
+  private displayedWidth = 0;
+  private destroyed = false;
+  private whitePercentage = signal(0);
+
+  /** Unique per instance, so that several croppers can share a page. */
+  readonly clipId = `ngx-smart-cropper-clip-${nextId++}`;
 
   showGrid = false;
   croppedImageSrc: string | null = null;
-  
+
   cropX = model(50);
   cropY = model(50);
   cropWidth = model(150);
   cropHeight = model(150);
   imageSource = model<string | null>(null);
   theme = model<'light' | 'dark' | 'mixed' | 'auto'>('auto');
-  
+
   minCropSize = input(50);
   imagePreviewWidth = input(800);
   whitePixelThreshold = input(20);
@@ -47,223 +68,236 @@ export class ImageCropperComponent implements OnChanges {
   imageCroppedEvent = output<string>();
   imageChangedEvent = input<Event | null>(null);
 
+  /** The theme that is shown: 'auto' resolved to light or dark. */
+  readonly activeTheme = computed(() => {
+    const theme = this.theme();
+    if (theme !== 'auto') return theme;
+    return this.whitePercentage() > this.whitePixelThreshold() ? 'dark' : 'light';
+  });
+
+  readonly backgroundImage = computed(() => {
+    const source = (this.imageSource() ?? '').replace(/["\\\n\r]/g, encodeURIComponent);
+    return `url("${source}")`;
+  });
+
   @ViewChild('cropRect') cropRect!: ElementRef;
   @ViewChild('image') imageElement!: ElementRef<HTMLImageElement>;
 
+  ngOnInit(): void {
+    this.initialRect = this.currentRect();
+  }
+
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['imageSource'] && this.imageSource() && this.theme() === 'auto') {
-      this.detectWhitePixelsAndSetTheme(this.imageSource()!);
+    if (changes['imageSource']) {
+      this.cancelGesture();
+    }
+
+    const affectsCropArea = ['aspectRatio', 'minCropSize', 'cropX', 'cropY', 'cropWidth', 'cropHeight']
+      .some(name => changes[name] && !changes[name].firstChange);
+
+    if (affectsCropArea) {
+      // With two-way binding our own changes come back as inputs: those are not configuration.
+      const rect = this.currentRect();
+      const last = this.lastSetRect;
+      if (!last || rect.x !== last.x || rect.y !== last.y || rect.width !== last.width || rect.height !== last.height) {
+        this.initialRect = rect;
+      }
+
+      // Wait until change detection is done: the crop area can be bound two-way.
+      queueMicrotask(() => this.enforceBounds());
     }
   }
 
-  onDragStart(event: MouseEvent): void {
-    event.preventDefault();
-    this.isDragging = true;
-    this.startX = event.clientX - this.cropX();
-    this.startY = event.clientY - this.cropY();
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.resizeObserver?.disconnect();
   }
 
-  onResizeStart(event: MouseEvent, handle: string): void {
-    event.preventDefault();
-    this.isResizing = true;
-    this.currentHandle = handle;
-    this.startX = event.clientX;
-    this.startY = event.clientY;
+  onDragStart(event: PointerEvent): void {
+    this.startGesture(event, null);
   }
 
-  onTouchDragStart(event: TouchEvent): void {
-    event.preventDefault();
-    this.isDragging = true;
-    this.startX = event.touches[0].clientX - this.cropX();
-    this.startY = event.touches[0].clientY - this.cropY();
+  onResizeStart(event: PointerEvent, handle: CropHandle): void {
+    this.startGesture(event, handle);
   }
 
-  onTouchResizeStart(event: TouchEvent, handle: string): void {
-    event.preventDefault();
-    this.isResizing = true;
-    this.currentHandle = handle;
-    this.startX = event.touches[0].clientX;
-    this.startY = event.touches[0].clientY;
+  onPointerMove(event: PointerEvent): void {
+    const gesture = this.gesture;
+    const limits = this.limits();
+    if (!gesture || !limits || event.pointerId !== gesture.pointerId) return;
+
+    // Differs from 1 when an ancestor is scaled with a CSS transform.
+    const image = this.imageElement.nativeElement;
+    const zoom = image.getBoundingClientRect().width / image.clientWidth || 1;
+    const dx = (event.clientX - gesture.startX) / zoom;
+    const dy = (event.clientY - gesture.startY) / zoom;
+    const { rect, handle } = gesture;
+
+    this.showGrid = true;
+    this.setRect(handle
+      ? resizeRect(rect, handle, dx, dy, limits)
+      : fitRect({ ...rect, x: rect.x + dx, y: rect.y + dy }, limits));
   }
 
-  @HostListener('document:mousemove', ['$event'])
-  @HostListener('document:touchmove', ['$event'])
-  onMouseMove(event: MouseEvent | TouchEvent): void {
-
-    const clientX = (event as TouchEvent).touches
-      ? (event as TouchEvent).touches[0].clientX
-      : (event as MouseEvent).clientX;
-
-    const clientY = (event as TouchEvent).touches
-      ? (event as TouchEvent).touches[0].clientY
-      : (event as MouseEvent).clientY;
-
-    if (this.isDragging) {
-      this.showGrid = true;
-      this.cropX.set(clientX - this.startX);
-      this.cropY.set(clientY - this.startY);
-      this.enforceBounds();
-    } 
-    else if (this.isResizing) {
-
-      this.showGrid = true;
-      const dx = clientX - this.startX;
-      const dy = clientY - this.startY;
-
-      switch (this.currentHandle) {
-        case 'top-left':
-          this.cropX.set(this.cropX() + dx);
-          this.cropY.set(this.cropY() + dy);
-          this.cropWidth.set(this.cropWidth() - dx);
-          this.cropHeight.set(this.cropHeight() - dy);
-          break;
-        case 'top-middle':
-          this.cropY.set(this.cropY() + dy);
-          this.cropHeight.set(this.cropHeight() - dy);
-          break;
-        case 'top-right':
-          this.cropWidth.set(this.cropWidth() + dx);
-          this.cropY.set(this.cropY() + dy);
-          this.cropHeight.set(this.cropHeight() - dy);
-          break;
-        case 'middle-left':
-          this.cropX.set(this.cropX() + dx);
-          this.cropWidth.set(this.cropWidth() - dx);
-          break;
-        case 'middle-right':
-          this.cropWidth.set(this.cropWidth() + dx);
-          break;
-        case 'bottom-left':
-          this.cropX.set(this.cropX() + dx);
-          this.cropWidth.set(this.cropWidth() - dx);
-          this.cropHeight.set(this.cropHeight() + dy);
-          break;
-        case 'bottom-middle':
-          this.cropHeight.set(this.cropHeight() + dy);
-          break;
-        case 'bottom-right':
-          this.cropWidth.set(this.cropWidth() + dx);
-          this.cropHeight.set(this.cropHeight() + dy);
-          break;
-      }
-
-      this.startX = clientX;
-      this.startY = clientY;
-
-      if (this.aspectRatio() !== null && this.aspectRatio()! > 0) {
-        this.applyAspectRatio();
-      }
-
-      this.enforceBounds();
-    }
+  onPointerEnd(event: PointerEvent): void {
+    if (event.pointerId === this.gesture?.pointerId) this.cancelGesture();
   }
 
-  @HostListener('document:mouseup')
-  @HostListener('document:touchend')
-  onMouseUp(): void {
-    this.isDragging = false;
-    this.isResizing = false;
-    this.currentHandle = null;
-    this.showGrid = false;
+  onImageLoad(): void {
+    const image = this.imageElement.nativeElement;
+    this.displayedWidth = image.clientWidth;
+    this.observeSize(image);
+    this.enforceBounds();
+    this.measureWhitePixels(image);
   }
 
   enforceBounds(): void {
-    const imageBounds = this.imageElement.nativeElement.getBoundingClientRect();
-
-    this.cropWidth.set(Math.max(this.minCropSize(), this.cropWidth()));
-    this.cropHeight.set(Math.max(this.minCropSize(), this.cropHeight()));
-
-    if (this.cropWidth() > imageBounds.width) {
-      this.cropWidth.set(imageBounds.width);
+    const limits = this.limits();
+    if (limits && !this.destroyed) {
+      this.setRect(fitRect(this.currentRect(), limits));
     }
-    if (this.cropHeight() > imageBounds.height) {
-      this.cropHeight.set(imageBounds.height);
-    }
-
-    this.cropX.set(
-      Math.min(Math.max(0, this.cropX()), imageBounds.width - this.cropWidth())
-    );
-    this.cropY.set(
-      Math.min(Math.max(0, this.cropY()), imageBounds.height - this.cropHeight())
-    );
   }
 
   setDefaultCropArea() {
-    this.cropX.set(this.cropperState().x);
-    this.cropY.set(this.cropperState().y);
-    this.cropWidth.set(this.cropperState().width);
-    this.cropHeight.set(this.cropperState().height);
+    this.setRect(this.initialRect);
   }
 
   cropImage(): void {
+    const image = this.imageElement?.nativeElement;
+    if (!image?.naturalWidth || !image.clientWidth) return;
 
+    const scaleX = image.naturalWidth / image.clientWidth;
+    const scaleY = image.naturalHeight / image.clientHeight;
     const canvas = document.createElement('canvas');
-    const image = new Image();
-    image.src = this.imageSource()!;
-    const scale = image.width / this.imageElement.nativeElement.clientWidth;
-    canvas.width = this.cropWidth() * scale;
-    canvas.height = this.cropHeight() * scale;
+    canvas.width = Math.max(1, Math.round(this.cropWidth() * scaleX));
+    canvas.height = Math.max(1, Math.round(this.cropHeight() * scaleY));
     const ctx = canvas.getContext('2d')!;
+
+    if (this.imageType() === 'jpeg') {
+      // JPEG has no transparency: without this, transparent pixels turn black.
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
 
     ctx.drawImage(
       image,
-      this.cropX() * scale,
-      this.cropY() * scale,
-      this.cropWidth() * scale,
-      this.cropHeight() * scale,
+      this.cropX() * scaleX,
+      this.cropY() * scaleY,
+      this.cropWidth() * scaleX,
+      this.cropHeight() * scaleY,
       0,
       0,
       canvas.width,
       canvas.height
     );
-    
+
     this.croppedImageSrc = canvas.toDataURL('image/' + this.imageType());
     this.imageCroppedEvent.emit(this.croppedImageSrc);
   }
 
   clearImage() {
+    this.cancelGesture();
     this.imageSource.set('');
     this.croppedImageSrc = '';
     this.setDefaultCropArea();
     this.imageCroppedEvent.emit(this.croppedImageSrc);
   }
 
-  private applyAspectRatio(): void {
-    const ratio = this.aspectRatio();
-    if (ratio && ratio > 0) {
-      const newHeight = this.cropWidth() / ratio;
-      this.cropHeight.set(newHeight);
-    }
+  private startGesture(event: PointerEvent, handle: CropHandle | null): void {
+    if (this.gesture || event.button !== 0) return;
+    event.preventDefault();
+    // Keeps sending us the events when the pointer leaves the image or the window.
+    (event.currentTarget as Element).setPointerCapture(event.pointerId);
+    this.gesture = {
+      pointerId: event.pointerId,
+      handle,
+      startX: event.clientX,
+      startY: event.clientY,
+      rect: this.currentRect(),
+    };
   }
 
-  private detectWhitePixelsAndSetTheme(imageSrc: string): void {
+  private cancelGesture(): void {
+    this.gesture = null;
+    this.showGrid = false;
+  }
 
-    const image = new Image();
-    image.src = imageSrc;
+  private currentRect(): CropRect {
+    return { x: this.cropX(), y: this.cropY(), width: this.cropWidth(), height: this.cropHeight() };
+  }
 
-    image.onload = () => {
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d')!;
-      canvas.width = image.width;
-      canvas.height = image.height;
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  private setRect(rect: CropRect): void {
+    this.lastSetRect = rect;
+    this.cropX.set(rect.x);
+    this.cropY.set(rect.y);
+    this.cropWidth.set(rect.width);
+    this.cropHeight.set(rect.height);
+  }
 
-      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      let whitePixelCount = 0;
-      const totalPixels = imageData.length / 4;
-      const threshold = 200;
+  /** The limits for the crop area, or null while the image has no size yet. */
+  private limits(): CropLimits | null {
+    const image = this.imageElement?.nativeElement;
+    if (!image?.naturalWidth || !image.clientWidth || !image.clientHeight) return null;
 
-      for (let i = 0; i < imageData.length; i += 4) {
-        const r = imageData[i];
-        const g = imageData[i + 1];
-        const b = imageData[i + 2];
-        if (r > threshold && g > threshold && b > threshold) {
-          whitePixelCount++;
-        }
-      }
-
-      const whitePercentage = (whitePixelCount / totalPixels) * 100;
-      this.theme.set(whitePercentage > this.whitePixelThreshold() ? 'dark' : 'light');
+    const ratio = this.aspectRatio();
+    return {
+      width: image.clientWidth,
+      height: image.clientHeight,
+      minSize: this.minCropSize(),
+      ratio: ratio && ratio > 0 ? ratio : null,
     };
+  }
+
+  /** Keeps the same part of the image selected when the image is displayed larger or smaller. */
+  private observeSize(image: HTMLImageElement): void {
+    if (image === this.observedImage || typeof ResizeObserver === 'undefined') return;
+
+    this.resizeObserver?.disconnect();
+    this.observedImage = image;
+    this.resizeObserver = new ResizeObserver(() => this.zone.run(() => {
+      const width = image.clientWidth;
+      if (!width || width === this.displayedWidth || this.destroyed) return;
+
+      const factor = this.displayedWidth ? width / this.displayedWidth : 1;
+      const rect = this.currentRect();
+      this.displayedWidth = width;
+      this.cancelGesture();
+      this.setRect({
+        x: rect.x * factor,
+        y: rect.y * factor,
+        width: rect.width * factor,
+        height: rect.height * factor,
+      });
+      this.enforceBounds();
+    }));
+    this.resizeObserver.observe(image);
+  }
+
+  private measureWhitePixels(image: HTMLImageElement): void {
+    // A small copy is enough, and much faster than reading every pixel of a photo.
+    const scale = Math.min(1, 200 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    let pixels: Uint8ClampedArray;
+    try {
+      pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    } catch {
+      // Image from another domain without CORS: its pixels can't be read.
+      this.whitePercentage.set(0);
+      return;
+    }
+
+    const threshold = 200;
+    let whitePixelCount = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > threshold && pixels[i + 1] > threshold && pixels[i + 2] > threshold) {
+        whitePixelCount++;
+      }
+    }
+    this.whitePercentage.set((whitePixelCount / (pixels.length / 4)) * 100);
   }
 }
